@@ -10,6 +10,13 @@ function formatDate(value) {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function toDateInput(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().slice(0, 10);
+}
+
 function Dashboard() {
   const { user, token } = useAuth();
   const [tasks, setTasks] = useState([]);
@@ -19,6 +26,9 @@ function Dashboard() {
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [editDraft, setEditDraft] = useState({ title: "", description: "", dueDate: "" });
+  const [editingSaving, setEditingSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -82,6 +92,46 @@ function Dashboard() {
       setTasks((current) => current.map((item) => item._id === task._id ? savedTask : item));
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const startEditing = (task) => {
+    setEditingTaskId(task._id);
+    setEditDraft({
+      title: task.title,
+      description: task.description || "",
+      dueDate: toDateInput(task.dueDate),
+    });
+    setError("");
+    setNotice("");
+  };
+
+  const cancelEditing = () => {
+    setEditingTaskId(null);
+    setEditDraft({ title: "", description: "", dueDate: "" });
+  };
+
+  const saveTask = async (event) => {
+    event.preventDefault();
+    if (!editDraft.title.trim()) return;
+
+    setEditingSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await taskAPI.update(editingTaskId, {
+        title: editDraft.title.trim(),
+        description: editDraft.description.trim(),
+        dueDate: editDraft.dueDate || null,
+      }, token);
+      const savedTask = updated.task || updated;
+      setTasks((current) => current.map((task) => task._id === editingTaskId ? savedTask : task));
+      cancelEditing();
+      setNotice("Task updated.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setEditingSaving(false);
     }
   };
 
@@ -178,15 +228,46 @@ function Dashboard() {
               <div className="task-list">
                 {visibleTasks.map((task) => (
                   <article className={`task-item ${task.isCompleted ? "task-done" : ""}`} key={task._id}>
-                    <button className={`task-check ${task.isCompleted ? "checked" : ""}`}
-                      aria-label={task.isCompleted ? "Mark task as active" : "Mark task as completed"}
-                      onClick={() => toggleTask(task)}>{task.isCompleted ? "✓" : ""}</button>
-                    <div className="task-content">
-                      <h3>{task.title}</h3>
-                      {task.description && <p>{task.description}</p>}
-                      {task.dueDate && <span className="task-due">◷ Due {formatDate(task.dueDate)}</span>}
-                    </div>
-                    <button className="delete-button" onClick={() => deleteTask(task._id)} aria-label={`Delete ${task.title}`} title="Delete task">×</button>
+                    {editingTaskId === task._id ? (
+                      <form className="edit-task-form" onSubmit={saveTask}>
+                        <label htmlFor={`edit-title-${task._id}`}>Task title</label>
+                        <input id={`edit-title-${task._id}`} value={editDraft.title}
+                          onChange={(e) => setEditDraft((draft) => ({ ...draft, title: e.target.value }))}
+                          maxLength={100} required />
+                        <label htmlFor={`edit-description-${task._id}`}>Description</label>
+                        <textarea id={`edit-description-${task._id}`} value={editDraft.description}
+                          onChange={(e) => setEditDraft((draft) => ({ ...draft, description: e.target.value }))}
+                          rows={3} />
+                        <label htmlFor={`edit-date-${task._id}`}>Due date</label>
+                        <input id={`edit-date-${task._id}`} type="date" value={editDraft.dueDate}
+                          onChange={(e) => setEditDraft((draft) => ({ ...draft, dueDate: e.target.value }))} />
+                        <div className="edit-actions">
+                          <button className="button button-primary button-small" type="submit"
+                            disabled={editingSaving || !editDraft.title.trim()}>
+                            {editingSaving ? "Saving..." : "Save changes"}
+                          </button>
+                          <button className="button button-ghost button-small" type="button"
+                            onClick={cancelEditing} disabled={editingSaving}>Cancel</button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <button className={`task-check ${task.isCompleted ? "checked" : ""}`}
+                          aria-label={task.isCompleted ? "Mark task as active" : "Mark task as completed"}
+                          onClick={() => toggleTask(task)}>{task.isCompleted ? "✓" : ""}</button>
+                        <div className="task-content">
+                          <h3>{task.title}</h3>
+                          {task.description && <p>{task.description}</p>}
+                          {task.dueDate && <span className="task-due">◷ Due {formatDate(task.dueDate)}</span>}
+                        </div>
+                        <div className="task-actions">
+                          <button className="edit-button" onClick={() => startEditing(task)}
+                            aria-label={`Edit ${task.title}`} title="Edit task">✎</button>
+                          <button className="delete-button" onClick={() => deleteTask(task._id)}
+                            aria-label={`Delete ${task.title}`} title="Delete task">×</button>
+                        </div>
+                      </>
+                    )}
                   </article>
                 ))}
               </div>
